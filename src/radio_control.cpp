@@ -1,8 +1,9 @@
-#include "radio_control.h"
+﻿#include "radio_control.h"
 #include "config.h"
 #include <Wire.h>
 #include "SI4703.h"
 #include "RDSParser.h"
+#include <string.h>
 
 RDSParser rds;
 
@@ -14,10 +15,10 @@ TuneState tuneState = TUNE_IDLE;
 static unsigned long tuneStartTime = 0;
 static const unsigned long TUNE_TIMEOUT_MS = 4000;
 
-// Add these lines:
-String rdsServiceName = "";
-String rdsText = "";
-// Add these lines:
+// Fixed buffers avoid Arduino String heap churn on RDS callbacks.
+static char rdsServiceName[9] = "";
+static char rdsText[65] = "";
+
 RADIO_INFO radioInfo;
 char frequencyString[10];
 
@@ -28,23 +29,33 @@ void rdsProcess(uint16_t block1, uint16_t block2, uint16_t block3, uint16_t bloc
 void serviceNameCallback(const char *name) {
   Serial.print("Service Name: ");
   Serial.println(name);
-  rdsServiceName = name; // Store the service name
+  if (name == nullptr) {
+    rdsServiceName[0] = '\0';
+    return;
+  }
+  strncpy(rdsServiceName, name, sizeof(rdsServiceName) - 1);
+  rdsServiceName[sizeof(rdsServiceName) - 1] = '\0';
 }
 
 void rdsTextCallback(const char *text) {
   Serial.print("RDS Text: ");
   Serial.println(text);
-  rdsText = text; // Store the RDS text
+  if (text == nullptr) {
+    rdsText[0] = '\0';
+    return;
+  }
+  strncpy(rdsText, text, sizeof(rdsText) - 1);
+  rdsText[sizeof(rdsText) - 1] = '\0';
 }
 void initRadio() {
   // Set up the reset pin
   radio.setup(RADIO_RESETPIN, ESP32_RESET_PIN);
-  // Configure for US region: 75µs de-emphasis, 200 kHz channel spacing
+  // Configure for US region: 75us de-emphasis, 200 kHz channel spacing
   radio.setup(RADIO_DEEMPHASIS, RADIO_DEEMPHASIS_75);
   radio.setup(RADIO_FMSPACING, RADIO_FMSPACING_200);
   // Initialize the radio
   radio.initWire(Wire); // Initialize with the Wire (I2C) library
-  Wire.setClock(100000); // Explicit 100 kHz I2C clock for SI4703
+  Wire.setClock(400000); // Fast-mode I2C (400 kHz) for SI4703
   // Set the band to FM
   radio.setBand(RADIO_BAND_FM);
   // Set the frequency
@@ -111,7 +122,10 @@ void pollTuneComplete() {
 
 String getRDSData() {
   // No need to call radio.checkRDS() here; we'll call it in the main loop
-  String rdsData = "Service Name: " + rdsServiceName + "\nRDS Text: " + rdsText;
+  String rdsData = "Service Name: ";
+  rdsData += rdsServiceName;
+  rdsData += "\nRDS Text: ";
+  rdsData += rdsText;
   return rdsData;
 }
 // Add this function:
